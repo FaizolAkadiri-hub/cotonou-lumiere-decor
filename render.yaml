@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: cotonou-lumiere-decor
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: ADMIN_PASSWORD
+        value: cotonou2026
