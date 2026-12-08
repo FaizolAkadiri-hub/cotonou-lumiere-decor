@@ -16,6 +16,8 @@ import {
   Gamepad2,
   Package,
   Download,
+  Zap,
+  Wrench,
 } from 'lucide-react';
 import { CartItem, DeliveryZone, Language, Product, ProductCategory, StoreInfo } from './types';
 import { formatFCFA, translations } from './i18n';
@@ -306,6 +308,28 @@ export default function App() {
               >
                 <Hammer className="h-3.5 w-3.5 text-amber-600" />
                 {t.filterMaterials}
+              </button>
+              <button
+                onClick={() => setCategory('electrical')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                  category === 'electrical'
+                    ? 'bg-stone-900 text-white'
+                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-yellow-600" />
+                {t.filterElectrical}
+              </button>
+              <button
+                onClick={() => setCategory('tools')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                  category === 'tools'
+                    ? 'bg-stone-900 text-white'
+                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
+                }`}
+              >
+                <Wrench className="h-3.5 w-3.5 text-stone-600" />
+                {t.filterTools}
               </button>
               <button
                 onClick={() => setCategory('toys')}

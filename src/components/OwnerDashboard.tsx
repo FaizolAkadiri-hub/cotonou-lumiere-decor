@@ -607,6 +607,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 >
                   <option value="lighting">Luminaires / Lighting</option>
                   <option value="materials">Matériaux / Materials</option>
+                  <option value="electrical">Électricité & Prises / Electrical</option>
+                  <option value="tools">Cadenas & Outils / Padlocks & Tools</option>
                   <option value="toys">Jouets / Toys</option>
                   <option value="other">Autres Articles / Other</option>
                 </select>

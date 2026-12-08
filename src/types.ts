@@ -42,7 +42,7 @@ export interface DeliveryZone {
   active: boolean;
 }
 
-export type ProductCategory = 'lighting' | 'materials' | 'toys' | 'other';
+export type ProductCategory = 'lighting' | 'materials' | 'electrical' | 'tools' | 'toys' | 'other';
 
 export interface Product {
   id: string;
