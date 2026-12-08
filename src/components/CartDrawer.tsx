@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Trash2,
@@ -10,8 +10,19 @@ import {
   MessageCircle,
   Truck,
   Store,
+  Wallet,
+  Copy,
+  Check,
 } from 'lucide-react';
-import { CartItem, DeliveryZone, Language, Order } from '../types';
+import {
+  CartItem,
+  DeliveryZone,
+  Language,
+  Order,
+  PaymentAccounts,
+  PaymentMethod,
+  PaymentTiming,
+} from '../types';
 import { formatFCFA, translations } from '../i18n';
 
 interface CartDrawerProps {
@@ -25,7 +36,15 @@ interface CartDrawerProps {
   onClearCart: () => void;
   storeAddress: string;
   storeWhatsapp: string;
+  paymentAccounts?: PaymentAccounts;
 }
+
+const DEFAULT_ACCOUNTS: PaymentAccounts = {
+  accountName: 'Éclat & Bâtiment Cotonou',
+  mtnMomo: '+229 01 96 41 14 76',
+  moovMoney: '+229 96 41 14 76',
+  celtiisCash: '+229 01 96 41 14 76',
+};
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
@@ -38,8 +57,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart,
   storeAddress,
   storeWhatsapp,
+  paymentAccounts,
 }) => {
   const t = translations[lang];
+  const accounts = paymentAccounts || DEFAULT_ACCOUNTS;
+
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('+229 ');
   const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup');
@@ -49,10 +71,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [pickupTime, setPickupTime] = useState(
     lang === 'fr' ? 'Aujourd’hui, 16h00 - 18h00' : 'Today, 4:00 PM - 6:00 PM'
   );
+  const [paymentTiming, setPaymentTiming] = useState<PaymentTiming>('pay_on_pickup');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('mtn_momo');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [copiedNum, setCopiedNum] = useState(false);
+
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+
+  // Enforce: delivery orders MUST pay before placing the order
+  useEffect(() => {
+    if (fulfillmentType === 'delivery' && paymentTiming !== 'pay_now') {
+      setPaymentTiming('pay_now');
+    }
+  }, [fulfillmentType, paymentTiming]);
 
   if (!isOpen) return null;
 
@@ -62,6 +96,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const deliveryFee =
     fulfillmentType === 'delivery' && activeDeliveryZone ? activeDeliveryZone.price : 0;
   const total = subtotal + deliveryFee;
+
+  const activeAccountNumber =
+    paymentMethod === 'moov_money'
+      ? accounts.moovMoney
+      : paymentMethod === 'celtiis_cash'
+      ? accounts.celtiisCash
+      : accounts.mtnMomo;
+
+  const copyAccount = () => {
+    navigator.clipboard?.writeText(activeAccountNumber.replace(/\s+/g, ''));
+    setCopiedNum(true);
+    setTimeout(() => setCopiedNum(false), 2000);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +129,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       );
       return;
     }
+    const mustPayNow = fulfillmentType === 'delivery' || paymentTiming === 'pay_now';
+    if (mustPayNow && !paymentReference.trim()) {
+      setError(
+        lang === 'fr'
+          ? 'Veuillez effectuer le paiement sur notre compte et saisir la référence / numéro payeur.'
+          : 'Please pay to our account above and enter your transaction reference / sender number.'
+      );
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -96,6 +152,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           deliveryAddress: fulfillmentType === 'delivery' ? deliveryAddress : storeAddress,
           pickupTime,
           pickupArea: storeAddress,
+          paymentTiming: mustPayNow ? 'pay_now' : 'pay_on_pickup',
+          paymentMethod: mustPayNow ? paymentMethod : 'cash_at_pickup',
+          paymentReference: mustPayNow ? paymentReference.trim() : '',
           notes,
           items: cart.map((c) => ({
             productId: c.product.id,
@@ -108,6 +167,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         throw new Error(data.error || 'Failed to place order');
       }
       setConfirmedOrder(data);
+      setPaymentReference('');
       onClearCart();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Erreur réseau');
@@ -126,28 +186,42 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     ? `https://wa.me/${storeWhatsapp.replace(/[^\d]/g, '')}?text=${encodeURIComponent(
         confirmedOrder.fulfillmentType === 'delivery'
           ? lang === 'fr'
-            ? `Bonjour ! Je viens de passer la commande ${confirmedOrder.code} (${formatFCFA(
+            ? `Bonjour ! Commande ${confirmedOrder.code} (${formatFCFA(
                 confirmedOrder.total
-              )}, livraison incluse) vers : ${confirmedOrder.deliveryAddress}.`
-            : `Hello! I just placed delivery order ${confirmedOrder.code} (${formatFCFA(
+              )}, livraison incluse). Paiement envoyé (Réf: ${
+                confirmedOrder.paymentReference
+              }). Adresse: ${confirmedOrder.deliveryAddress}.`
+            : `Hello! Order ${confirmedOrder.code} (${formatFCFA(
                 confirmedOrder.total
-              )}, delivery included) to: ${confirmedOrder.deliveryAddress}.`
+              )}, delivery included). Payment sent (Ref: ${
+                confirmedOrder.paymentReference
+              }). Address: ${confirmedOrder.deliveryAddress}.`
           : lang === 'fr'
-          ? `Bonjour ! Je viens de passer la commande ${confirmedOrder.code} (${formatFCFA(
+          ? `Bonjour ! Commande ${confirmedOrder.code} (${formatFCFA(
               confirmedOrder.total
-            )}) pour retrait à ${confirmedOrder.pickupTime}.`
-          : `Hello! I just placed pickup order ${confirmedOrder.code} (${formatFCFA(
+            )}) pour retrait (${confirmedOrder.pickupTime}). Paiement: ${
+              confirmedOrder.paymentTiming === 'pay_now'
+                ? `Payé d'avance (Réf: ${confirmedOrder.paymentReference})`
+                : 'À payer au retrait'
+            }.`
+          : `Hello! Order ${confirmedOrder.code} (${formatFCFA(
               confirmedOrder.total
-            )}) for ${confirmedOrder.pickupTime}.`
+            )}) for pickup (${confirmedOrder.pickupTime}). Payment: ${
+              confirmedOrder.paymentTiming === 'pay_now'
+                ? `Prepaid (Ref: ${confirmedOrder.paymentReference})`
+                : 'Pay at pickup'
+            }.`
       )}`
     : '#';
+
+  const mustPayNow = fulfillmentType === 'delivery' || paymentTiming === 'pay_now';
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
       <div className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
           <h3 className="text-lg font-semibold text-stone-900">
-            {lang === 'fr' ? 'Votre Panier & Livraison' : 'Your Cart & Delivery'}
+            {lang === 'fr' ? 'Panier & Paiement' : 'Cart & Payment'}
           </h3>
           <button
             onClick={handleClose}
@@ -167,8 +241,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <p className="mt-1 text-sm text-stone-600">
                   {confirmedOrder.fulfillmentType === 'delivery'
                     ? lang === 'fr'
-                      ? 'Notre service de livraison préparera votre colis et vous contactera avant le départ.'
-                      : 'Our delivery team is preparing your order and will contact you before dispatch.'
+                      ? 'Paiement enregistré pour vérification. Nous préparons votre livraison.'
+                      : 'Payment recorded for verification. We are preparing your delivery.'
                     : t.orderSuccessDesc}
                 </p>
               </div>
@@ -180,7 +254,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {confirmedOrder.code}
                 </p>
                 <p className="mt-1 text-xs font-semibold text-stone-700">
-                  {formatFCFA(confirmedOrder.total)}
+                  {formatFCFA(confirmedOrder.total)} •{' '}
+                  {confirmedOrder.paymentTiming === 'pay_now'
+                    ? lang === 'fr'
+                      ? `Payé (Réf: ${confirmedOrder.paymentReference})`
+                      : `Paid (Ref: ${confirmedOrder.paymentReference})`
+                    : lang === 'fr'
+                    ? 'À payer au retrait'
+                    : 'Pay on pickup'}
                 </p>
               </div>
               <div className="space-y-2 text-left text-sm text-stone-700">
@@ -219,6 +300,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           ) : (
             <div className="space-y-6">
+              {/* Cart Items */}
               <ul className="divide-y divide-stone-100">
                 {cart.map(({ product, quantity }) => (
                   <li key={product.id} className="flex gap-4 py-4">
@@ -267,7 +349,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {/* Fulfillment Mode Selector */}
               <div className="space-y-2.5">
                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-800">
-                  {lang === 'fr' ? 'Mode de réception' : 'Pickup or Delivery'}
+                  {lang === 'fr' ? '1. Mode de réception' : '1. Pickup or Delivery'}
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -330,11 +412,151 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <span>{t.total}</span>
                   <span className="text-amber-800">{formatFCFA(total)}</span>
                 </div>
-                <p className="pt-0.5 text-[11px] text-stone-500">
-                  {lang === 'fr'
-                    ? 'Paiement à la livraison ou au retrait (Espèces, MTN MoMo, Moov Money)'
-                    : 'Pay on delivery or pickup (Cash, MTN MoMo, Moov Money)'}
-                </p>
+              </div>
+
+              {/* Payment Account & Method Section */}
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-amber-800" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950">
+                    {lang === 'fr' ? '2. Compte & Mode de paiement' : '2. Payment Account & Method'}
+                  </h4>
+                </div>
+
+                {fulfillmentType === 'pickup' ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentTiming('pay_now')}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        paymentTiming === 'pay_now'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-white text-stone-700'
+                      }`}
+                    >
+                      {lang === 'fr' ? 'Payer maintenant' : 'Pay Before Coming'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentTiming('pay_on_pickup')}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        paymentTiming === 'pay_on_pickup'
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-white text-stone-700'
+                      }`}
+                    >
+                      {lang === 'fr' ? 'Payer au retrait' : 'Pay at Pickup'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="rounded-lg bg-amber-100/90 px-3 py-2 text-xs font-semibold text-amber-950">
+                    {lang === 'fr'
+                      ? 'Livraison : le paiement est obligatoire avant de valider la commande.'
+                      : 'Delivery: payment is required before placing your order.'}
+                  </p>
+                )}
+
+                {/* Always show the store payment account details clearly */}
+                <div className="rounded-xl bg-white p-3.5 border border-amber-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-stone-500">
+                      {lang === 'fr' ? 'Titulaire' : 'Account Name'}:
+                    </span>
+                    <span className="font-bold text-stone-900">{accounts.accountName}</span>
+                  </div>
+
+                  {mustPayNow && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('mtn_momo')}
+                        className={`rounded-lg py-1.5 text-[11px] font-bold border ${
+                          paymentMethod === 'mtn_momo'
+                            ? 'bg-amber-400 border-amber-500 text-stone-950'
+                            : 'bg-stone-50 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        MTN MoMo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('moov_money')}
+                        className={`rounded-lg py-1.5 text-[11px] font-bold border ${
+                          paymentMethod === 'moov_money'
+                            ? 'bg-sky-600 border-sky-700 text-white'
+                            : 'bg-stone-50 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        Moov Money
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('celtiis_cash')}
+                        className={`rounded-lg py-1.5 text-[11px] font-bold border ${
+                          paymentMethod === 'celtiis_cash'
+                            ? 'bg-emerald-600 border-emerald-700 text-white'
+                            : 'bg-stone-50 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        Celtiis Cash
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between rounded-lg bg-stone-50 px-3 py-2 border border-stone-200">
+                    <div>
+                      <p className="text-[11px] text-stone-500">
+                        {lang === 'fr' ? 'Numéro de paiement' : 'Payment Number'}
+                      </p>
+                      <p className="text-sm font-bold text-stone-900">{activeAccountNumber}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyAccount}
+                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
+                    >
+                      {copiedNum ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" />
+                          {lang === 'fr' ? 'Copié' : 'Copied'}
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          {lang === 'fr' ? 'Copier' : 'Copy'}
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {mustPayNow ? (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-stone-700">
+                        {lang === 'fr'
+                          ? `Référence SMS / Numéro payeur (${formatFCFA(total)}) *`
+                          : `Transaction ID / Sender Phone (${formatFCFA(total)}) *`}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        placeholder={
+                          lang === 'fr'
+                            ? 'Ex: ID 4829104 ou +229 97...'
+                            : 'Ex: Txn ID 4829104 or +229 97...'
+                        }
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-stone-500">
+                      {lang === 'fr'
+                        ? 'Vous pouvez payer d’avance sur ce numéro ou payer en espèces / Mobile Money à votre arrivée.'
+                        : 'You can pay ahead to this number, or pay cash / Mobile Money when you arrive.'}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
@@ -457,9 +679,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   disabled={submitting}
                   className="w-full rounded-xl bg-stone-900 py-3.5 text-sm font-semibold text-white shadow-md hover:bg-amber-800 transition disabled:opacity-50"
                 >
-                  {submitting
-                    ? '...'
-                    : `${t.placeOrder} (${formatFCFA(total)})`}
+                  {submitting ? '...' : `${t.placeOrder} (${formatFCFA(total)})`}
                 </button>
               </form>
             </div>

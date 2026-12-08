@@ -1,5 +1,25 @@
 export type Language = 'fr' | 'en';
 
+export type PaymentTiming = 'pay_now' | 'pay_on_pickup';
+export type PaymentMethod = 'mtn_momo' | 'moov_money' | 'celtiis_cash' | 'cash_at_pickup';
+export type PaymentStatus = 'paid_pending_verification' | 'verified' | 'unpaid_on_pickup';
+
+export interface PaymentAccounts {
+  accountName: string;
+  mtnMomo: string;
+  moovMoney: string;
+  celtiisCash: string;
+}
+
+export interface StoreInfo {
+  name: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  hours: string;
+  paymentAccounts?: PaymentAccounts;
+}
+
 export type OrderStatus =
   | 'pending'
   | 'preparing'
@@ -71,6 +91,10 @@ export interface Order {
   subtotal?: number;
   deliveryFee?: number;
   total: number;
+  paymentTiming?: PaymentTiming;
+  paymentMethod?: PaymentMethod;
+  paymentReference?: string;
+  paymentStatus?: PaymentStatus;
   status: OrderStatus;
   createdAt: string;
 }

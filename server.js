@@ -111,6 +111,12 @@ const SEED_DATA = {
     phone: '+229 01 96 41 14 76',
     whatsapp: '+229 96 41 14 76',
     hours: 'Lun - Sam: 08h30 - 19h00',
+    paymentAccounts: {
+      accountName: 'Éclat & Bâtiment Cotonou',
+      mtnMomo: '+229 01 96 41 14 76',
+      moovMoney: '+229 96 41 14 76',
+      celtiisCash: '+229 01 96 41 14 76',
+    },
   },
   products: [
     {
@@ -536,8 +542,19 @@ function readStore() {
   }
   const raw = fs.readFileSync(STORE_PATH, 'utf-8');
   const parsed = JSON.parse(raw);
+  let dirty = false;
   if (!Array.isArray(parsed.deliveryZones)) {
     parsed.deliveryZones = JSON.parse(JSON.stringify(DEFAULT_DELIVERY_ZONES));
+    dirty = true;
+  }
+  if (!parsed.storeInfo?.paymentAccounts) {
+    parsed.storeInfo = {
+      ...(parsed.storeInfo || SEED_DATA.storeInfo),
+      paymentAccounts: SEED_DATA.storeInfo.paymentAccounts,
+    };
+    dirty = true;
+  }
+  if (dirty) {
     fs.writeFileSync(STORE_PATH, JSON.stringify(parsed, null, 2), 'utf-8');
   }
   return parsed;
@@ -587,6 +604,17 @@ app.post('/api/upload', requireAdmin, upload.single('image'), (req, res) => {
 app.get('/api/store', (req, res) => {
   const store = readStore();
   res.json(store.storeInfo);
+});
+
+app.patch('/api/store/payment', requireAdmin, (req, res) => {
+  const store = readStore();
+  const current = store.storeInfo.paymentAccounts || SEED_DATA.storeInfo.paymentAccounts;
+  store.storeInfo.paymentAccounts = {
+    ...current,
+    ...(req.body || {}),
+  };
+  writeStore(store);
+  res.json(store.storeInfo.paymentAccounts);
 });
 
 app.get('/api/logistics', (req, res) => {
@@ -755,6 +783,9 @@ app.post('/api/orders', (req, res) => {
     fulfillmentType,
     deliveryZoneId,
     deliveryAddress,
+    paymentTiming,
+    paymentMethod,
+    paymentReference,
     notes,
     items,
   } = req.body;
@@ -791,6 +822,26 @@ app.post('/api/orders', (req, res) => {
     return res.status(400).json({ error: 'Delivery address / neighborhood is required for home delivery.' });
   }
 
+  const resolvedPaymentTiming = isDelivery
+    ? 'pay_now'
+    : paymentTiming === 'pay_now'
+    ? 'pay_now'
+    : 'pay_on_pickup';
+
+  if (resolvedPaymentTiming === 'pay_now' && (!paymentReference || !paymentReference.trim())) {
+    return res.status(400).json({
+      error:
+        'Veuillez effectuer le paiement sur notre compte et entrer votre référence / numéro payeur avant de valider la commande.',
+    });
+  }
+
+  const resolvedPaymentMethod =
+    resolvedPaymentTiming === 'pay_on_pickup'
+      ? 'cash_at_pickup'
+      : ['mtn_momo', 'moov_money', 'celtiis_cash'].includes(paymentMethod)
+      ? paymentMethod
+      : 'mtn_momo';
+
   const nextNum = 1001 + store.orders.length;
   const newOrder = {
     id: `ord-${Date.now()}`,
@@ -805,6 +856,11 @@ app.post('/api/orders', (req, res) => {
     pickupTime: isDelivery
       ? matchedZone?.etaFr || 'Livraison sous 24h'
       : pickupTime || 'Dès que prêt (Aujourd’hui)',
+    paymentTiming: resolvedPaymentTiming,
+    paymentMethod: resolvedPaymentMethod,
+    paymentReference: resolvedPaymentTiming === 'pay_now' ? paymentReference.trim() : '',
+    paymentStatus:
+      resolvedPaymentTiming === 'pay_now' ? 'paid_pending_verification' : 'unpaid_on_pickup',
     notes: notes ? notes.trim() : '',
     items: resolvedItems,
     subtotal,
@@ -839,6 +895,23 @@ app.patch('/api/orders/:id/status', requireAdmin, (req, res) => {
     return res.status(404).json({ error: 'Order not found' });
   }
   store.orders[idx].status = status;
+  store.orders[idx].updatedAt = new Date().toISOString();
+  writeStore(store);
+  res.json(store.orders[idx]);
+});
+
+app.patch('/api/orders/:id/payment', requireAdmin, (req, res) => {
+  const store = readStore();
+  const { paymentStatus } = req.body;
+  const allowed = ['paid_pending_verification', 'verified', 'unpaid_on_pickup'];
+  if (!allowed.includes(paymentStatus)) {
+    return res.status(400).json({ error: 'Invalid payment status' });
+  }
+  const idx = store.orders.findIndex((o) => o.id === req.params.id);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Order not found' });
+  }
+  store.orders[idx].paymentStatus = paymentStatus;
   store.orders[idx].updatedAt = new Date().toISOString();
   writeStore(store);
   res.json(store.orders[idx]);

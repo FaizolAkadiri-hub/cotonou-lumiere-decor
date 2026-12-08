@@ -11,8 +11,18 @@ import {
   ImagePlus,
   Truck,
   MapPin,
+  Wallet,
 } from 'lucide-react';
-import { DeliveryZone, Language, Order, OrderStatus, Product, ProductCategory } from '../types';
+import {
+  DeliveryZone,
+  Language,
+  Order,
+  OrderStatus,
+  PaymentAccounts,
+  PaymentStatus,
+  Product,
+  ProductCategory,
+} from '../types';
 import { formatFCFA, statusLabels, translations } from '../i18n';
 
 interface OwnerDashboardProps {
@@ -62,6 +72,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [tab, setTab] = useState<'orders' | 'products' | 'logistics'>('orders');
   const [zonePrices, setZonePrices] = useState<Record<string, string>>({});
   const [savingZoneId, setSavingZoneId] = useState<string | null>(null);
+  const [paymentForm, setPaymentForm] = useState<PaymentAccounts>({
+    accountName: 'Éclat & Bâtiment Cotonou',
+    mtnMomo: '+229 01 96 41 14 76',
+    moovMoney: '+229 96 41 14 76',
+    celtiisCash: '+229 01 96 41 14 76',
+  });
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [savedPaymentMsg, setSavedPaymentMsg] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -144,7 +162,41 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
   useEffect(() => {
     fetchOrders();
+    fetch('/api/store')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.paymentAccounts) {
+          setPaymentForm(d.paymentAccounts);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const updatePaymentStatus = async (orderId: string, paymentStatus: PaymentStatus) => {
+    await authFetch(`/api/orders/${orderId}/payment`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentStatus }),
+    });
+    fetchOrders();
+  };
+
+  const savePaymentAccounts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPayment(true);
+    setSavedPaymentMsg(false);
+    try {
+      await authFetch('/api/store/payment', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(paymentForm),
+      });
+      setSavedPaymentMsg(true);
+      setTimeout(() => setSavedPaymentMsg(false), 2500);
+    } finally {
+      setSavingPayment(false);
+    }
+  };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
     await authFetch(`/api/orders/${orderId}/status`, {
@@ -387,9 +439,32 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
                     <div className="text-left sm:text-right">
                       <p className="text-lg font-bold text-stone-900">{formatFCFA(order.total)}</p>
-                      <span className="inline-block mt-1 rounded-full bg-stone-100 px-3 py-0.5 text-xs font-semibold text-stone-700">
-                        {statusLabels[lang][order.status]}
-                      </span>
+                      <div className="mt-1 flex flex-wrap gap-1.5 sm:justify-end">
+                        <span className="rounded-full bg-stone-100 px-3 py-0.5 text-xs font-semibold text-stone-700">
+                          {statusLabels[lang][order.status]}
+                        </span>
+                        <span
+                          className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
+                            order.paymentStatus === 'verified'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : order.paymentStatus === 'paid_pending_verification'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-stone-100 text-stone-600'
+                          }`}
+                        >
+                          {order.paymentStatus === 'verified'
+                            ? lang === 'fr'
+                              ? 'Paiement vérifié'
+                              : 'Payment Verified'
+                            : order.paymentStatus === 'paid_pending_verification'
+                            ? lang === 'fr'
+                              ? `Payé à vérifier (${order.paymentReference || 'MoMo'})`
+                              : `Paid - Verify (${order.paymentReference || 'MoMo'})`
+                            : lang === 'fr'
+                            ? 'À payer au retrait'
+                            : 'Pay at Pickup'}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -413,6 +488,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {order.paymentStatus === 'paid_pending_verification' && (
+                      <button
+                        onClick={() => updatePaymentStatus(order.id, 'verified')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                      >
+                        <Wallet className="h-3.5 w-3.5" />
+                        {lang === 'fr' ? 'Confirmer paiement reçu' : 'Verify Payment'}
+                      </button>
+                    )}
                     {order.status === 'pending' && (
                       <button
                         onClick={() => updateOrderStatus(order.id, 'preparing')}
@@ -701,7 +785,91 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
+          <form
+            onSubmit={savePaymentAccounts}
+            className="rounded-2xl border border-stone-200 bg-white p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-stone-900">
+                  {lang === 'fr'
+                    ? 'Comptes de paiement (Mobile Money)'
+                    : 'Payment Accounts (Mobile Money)'}
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-500">
+                  {lang === 'fr'
+                    ? 'Affiché aux clients dans le panier pour payer avant livraison ou avant retrait.'
+                    : 'Shown to customers in the cart for prepaid pickup or required delivery payment.'}
+                </p>
+              </div>
+              {savedPaymentMsg && (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  {lang === 'fr' ? 'Enregistré' : 'Saved'}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">
+                  {lang === 'fr' ? 'Nom du compte' : 'Account Name'}
+                </label>
+                <input
+                  type="text"
+                  value={paymentForm.accountName}
+                  onChange={(e) =>
+                    setPaymentForm((p) => ({ ...p, accountName: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">MTN MoMo</label>
+                <input
+                  type="text"
+                  value={paymentForm.mtnMomo}
+                  onChange={(e) =>
+                    setPaymentForm((p) => ({ ...p, mtnMomo: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">Moov Money</label>
+                <input
+                  type="text"
+                  value={paymentForm.moovMoney}
+                  onChange={(e) =>
+                    setPaymentForm((p) => ({ ...p, moovMoney: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">Celtiis Cash</label>
+                <input
+                  type="text"
+                  value={paymentForm.celtiisCash}
+                  onChange={(e) =>
+                    setPaymentForm((p) => ({ ...p, celtiisCash: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingPayment}
+              className="rounded-xl bg-stone-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-amber-800 transition"
+            >
+              {savingPayment
+                ? '...'
+                : lang === 'fr'
+                ? 'Enregistrer les comptes'
+                : 'Save Payment Accounts'}
+            </button>
+          </form>
+
           <div className="rounded-2xl border border-stone-200 bg-white p-6">
             <h3 className="text-lg font-bold text-stone-900">
               {lang === 'fr'

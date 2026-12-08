@@ -17,18 +17,10 @@ import {
   Package,
   Download,
 } from 'lucide-react';
-import { CartItem, DeliveryZone, Language, Product, ProductCategory } from './types';
+import { CartItem, DeliveryZone, Language, Product, ProductCategory, StoreInfo } from './types';
 import { formatFCFA, translations } from './i18n';
 import { CartDrawer } from './components/CartDrawer';
 import { OrderTrackerModal } from './components/OrderTrackerModal';
-
-interface StoreInfo {
-  name: string;
-  address: string;
-  phone: string;
-  whatsapp: string;
-  hours: string;
-}
 
 export default function App() {
   const [lang, setLang] = useState<Language>('fr');
@@ -535,6 +527,7 @@ export default function App() {
         onClearCart={() => setCart([])}
         storeAddress={storeInfo.address}
         storeWhatsapp={storeInfo.whatsapp}
+        paymentAccounts={storeInfo.paymentAccounts}
       />
 
       <OrderTrackerModal
